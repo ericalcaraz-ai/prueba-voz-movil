@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prueba de voz</title>
+<!--
+  PRUEBA DE MANOS LIBRES EN EL MOVIL
+
+  No hace nada util a proposito. Comprueba tres cosas y dice cual falla:
+    1. que el navegador escuche seguido sin tocar nada,
+    2. que sepa cuando has terminado de hablar (eso sustituye al boton de enviar),
+    3. que conteste en voz alta solo.
+
+  Lo que de verdad decide si esto sirve: las veces que se corta sola y vuelve. En Android se
+  corta siempre a los pocos segundos de silencio; lo que importa es si el reenganche se nota.
+  Mientras habla se para la escucha, para que no se oiga a si misma.
+
+  No manda nada a ningun sitio y no guarda nada. El microfono solo se abre por https.
+-->
+<style>
+  :root{
+    --fondo:#10130f; --papel:#181c16; --borde:#2a3026; --texto:#e8ebe4;
+    --flojo:#97a08d; --verde:#7bbf5a; --rojo:#c9664f; --ambar:#d8a657;
+    padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--fondo);color:var(--texto);
+       font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  .caja{max-width:560px;margin:0 auto;
+        padding-left:max(18px,env(safe-area-inset-left,0px));
+        padding-right:max(18px,env(safe-area-inset-right,0px));
+        padding-block:26px}
+  h1{font-size:22px;margin:0 0 2px;font-weight:600}
+  .sub{color:var(--flojo);font-size:14px;margin:0 0 22px}
+  .tarjeta{background:var(--papel);border:1px solid var(--borde);border-radius:14px;
+           padding:18px;margin-bottom:16px}
+  .rotulo{color:var(--flojo);font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:0 0 8px}
+  #oido{font-size:19px;min-height:84px;margin:0}
+  #oido .parcial{color:var(--flojo)}
+  button{font:inherit;font-weight:600;width:100%;border:0;border-radius:12px;
+         padding:18px;cursor:pointer;color:#0e120c;margin-top:4px;background:var(--verde)}
+  button.parar{background:var(--rojo);color:#fff}
+  ul{list-style:none;padding:0;margin:0}
+  li{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--borde);font-size:15px}
+  li:first-child{border-top:0}
+  .marca{width:22px;flex:none;text-align:center}
+  .bien{color:var(--verde)} .mal{color:var(--rojo)} .espera{color:var(--ambar)}
+  .n{font-variant-numeric:tabular-nums}
+  .nota{color:var(--flojo);font-size:13px;margin-top:18px}
+</style>
+</head>
+<body>
+<div class="caja">
+
+  <h1>Prueba de voz</h1>
+  <p class="sub">Para saber si el manos libres aguanta en este móvil antes de construir nada encima.</p>
+
+  <div class="tarjeta">
+    <p class="rotulo">Lo que te oye</p>
+    <p id="oido">Dale al botón y habla.</p>
+    <button id="boton">Empezar a escuchar</button>
+  </div>
+
+  <div class="tarjeta">
+    <p class="rotulo">Las tres piezas</p>
+    <ul>
+      <li><span class="marca espera" id="m1">·</span><span id="t1">Escuchar sin parar</span></li>
+      <li><span class="marca espera" id="m2">·</span><span id="t2">Saber cuándo has terminado</span></li>
+      <li><span class="marca espera" id="m3">·</span><span id="t3">Contestar en voz alta</span></li>
+    </ul>
+  </div>
+
+  <div class="tarjeta">
+    <p class="rotulo">Lo que hay que mirar</p>
+    <ul>
+      <li><span class="marca n" id="nCortes">0</span><span>veces que se ha cortado sola y ha vuelto</span></li>
+      <li><span class="marca n" id="nFrases">0</span><span>frases entendidas enteras</span></li>
+      <li><span class="marca n" id="nSola">0</span><span>veces que ha hablado sin que toques nada</span></li>
+    </ul>
+    <p class="nota" id="aviso"></p>
+  </div>
+
+  <p class="nota">
+    No manda nada a ningún sitio y no guarda nada. Pero en Android el que entiende la voz es
+    Google, así que mientras pruebas no digas nada confidencial.
+  </p>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* El navegador no se pone de acuerdo con el nombre: en Chrome es webkitSpeechRecognition. */
+  var Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
+  var oyendo    = false;
+  var queriamos = false;   // si se ha pedido escuchar; distingue "se corto sola" de "la paro el usuario"
+  var hablando  = false;   // mientras la pagina habla, no se escucha a si misma
+  var cortes = 0, frases = 0, veces = 0;
+  var ultimoFinal = '';
+
+  function marca(n, estado, texto) {
+    var m = $('m' + n);
+    m.className = 'marca ' + (estado === 'bien' ? 'bien' : estado === 'mal' ? 'mal' : 'espera');
+    m.textContent = estado === 'bien' ? '✓' : estado === 'mal' ? '✕' : '·';
+    if (texto) $('t' + n).textContent = texto;
+  }
+
+  if (!Reconocedor) {
+    marca(1, 'mal', 'Escuchar sin parar: este navegador no sabe');
+    $('aviso').textContent = 'Este navegador no trae reconocimiento de voz. En Android, pruébalo ' +
+                             'con Chrome. Si tampoco, el camino es otro y hay que saberlo ahora.';
+    $('boton').disabled = true;
+    return;
+  }
+
+  var r = new Reconocedor();
+  r.lang = 'es-ES';
+  r.continuous = true;        // que no pare a la primera frase
+  r.interimResults = true;    // para ir viendo lo que entiende mientras hablas
+
+  r.onstart = function () {
+    oyendo = true;
+    marca(1, 'bien');
+    $('boton').textContent = 'Parar';
+    $('boton').className = 'parar';
+  };
+
+  /* AQUI ESTA LO QUE HAY QUE MIRAR. Android corta la escucha a los pocos segundos de silencio,
+     siempre, no es un fallo. Lo que importa es si al volver a arrancarla sola se nota o no. Si se
+     notara, el manos libres de verdad pide otra cosa (escuchar en el servidor), y mejor saberlo
+     aqui que a mitad del trabajo. */
+  r.onend = function () {
+    oyendo = false;
+    if (queriamos && !hablando) {
+      cortes++;
+      $('nCortes').textContent = cortes;
+      try { r.start(); } catch (e) { /* a veces se queja si va muy seguido; la siguiente entra */ }
+    } else if (!queriamos) {
+      $('boton').textContent = 'Empezar a escuchar';
+      $('boton').className = '';
+    }
+  };
+
+  r.onerror = function (e) {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      queriamos = false;
+      marca(1, 'mal', 'Escuchar sin parar: no ha dado permiso');
+      $('aviso').textContent = 'El navegador no ha dejado abrir el micrófono. Suele ser porque la ' +
+                               'página no viene por https, o porque se denegó el permiso. ' +
+                               'Esto es justo lo que pasaba dentro de Google.';
+      $('boton').textContent = 'Empezar a escuchar';
+      $('boton').className = '';
+    }
+    /* 'no-speech' y 'aborted' son normales: silencio o reenganche. No se tocan los rotulos. */
+  };
+
+  r.onresult = function (ev) {
+    var hecho = '', medias = '';
+    for (var i = ev.resultIndex; i < ev.results.length; i++) {
+      var t = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) hecho += t; else medias += t;
+    }
+
+    if (medias) $('oido').innerHTML = '<span class="parcial">' + esc(medias) + '</span>';
+
+    if (hecho.trim()) {
+      ultimoFinal = hecho.trim();
+      frases++;
+      $('nFrases').textContent = frases;
+      $('oido').textContent = ultimoFinal;
+      /* QUE HAYA LLEGADO UN RESULTADO "FINAL" ES, EXACTAMENTE, SABER QUE HA TERMINADO DE HABLAR.
+         Eso es lo que sustituye al boton de enviar: aqui es donde, en la aplicacion de verdad, la
+         frase saldria hacia el asistente sin que el usuario toque nada. */
+      marca(2, 'bien');
+      contesta(ultimoFinal);
+    }
+  };
+
+  /* La tercera pieza: hablar sola. Se para la escucha mientras habla para que no se oiga a si
+     misma y se escriba su propia voz, que es el fallo tipico de esto. */
+  function contesta(dicho) {
+    if (!window.speechSynthesis) {
+      marca(3, 'mal', 'Contestar en voz alta: este navegador no sabe');
+      return;
+    }
+    hablando = true;
+    try { r.stop(); } catch (e) {}
+
+    var d = new SpeechSynthesisUtterance('Te he entendido: ' + dicho);
+    d.lang = 'es-ES';
+    d.onend = function () {
+      hablando = false;
+      veces++;
+      $('nSola').textContent = veces;
+      marca(3, 'bien');
+      if (queriamos) { try { r.start(); } catch (e) {} }
+    };
+    d.onerror = function () {
+      hablando = false;
+      marca(3, 'mal', 'Contestar en voz alta: ha fallado');
+      if (queriamos) { try { r.start(); } catch (e) {} }
+    };
+    window.speechSynthesis.speak(d);
+  }
+
+  $('boton').addEventListener('click', function () {
+    if (queriamos) {
+      queriamos = false;
+      try { r.stop(); } catch (e) {}
+      window.speechSynthesis.cancel();
+      return;
+    }
+    queriamos = true;
+    $('oido').textContent = 'Escuchando…';
+    try { r.start(); } catch (e) { /* ya estaba arrancando */ }
+  });
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+})();
+</script>
+</body>
+</html>
