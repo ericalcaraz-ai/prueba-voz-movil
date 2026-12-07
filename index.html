@@ -7,17 +7,16 @@
 <!--
   PRUEBA DE MANOS LIBRES EN EL MOVIL
 
-  No hace nada util a proposito. Comprueba tres cosas y dice cual falla:
-    1. que el navegador escuche seguido sin tocar nada,
-    2. que sepa cuando has terminado de hablar (eso sustituye al boton de enviar),
-    3. que conteste en voz alta solo.
+  No hace nada util a proposito. Comprueba tres cosas y dice cual falla: que el navegador
+  escuche seguido sin tocar nada, que sepa cuando has terminado de hablar (eso sustituye al
+  boton de enviar), y que conteste en voz alta solo.
 
   Lo que de verdad decide si esto sirve: las veces que se corta sola y vuelve. En Android se
   corta siempre a los pocos segundos de silencio; lo que importa es si el reenganche se nota.
   Mientras habla se para la escucha, para que no se oiga a si misma.
 
-  No manda nada a ningun sitio y no guarda nada, salvo la voz elegida, que se queda en este
-  movil. El microfono solo se abre por https.
+  No manda nada a ningun sitio y no guarda nada, salvo la voz elegida. El microfono solo se
+  abre por https.
 -->
 <style>
   :root{
@@ -111,7 +110,7 @@
   var Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 
   var oyendo    = false;
-  var queriamos = false;   // si se ha pedido escuchar; distingue "se corto sola" de "la paro el usuario"
+  var queriamos = false;   // si el usuario ha dicho de escuchar; distingue "se corto sola" de "la paro el"
   var hablando  = false;   // mientras la pagina habla, no se escucha a si misma
   var cortes = 0, frases = 0, veces = 0;
   var ultimoFinal = '';
@@ -182,6 +181,13 @@
     if (medias) $('oido').innerHTML = '<span class="parcial">' + esc(medias) + '</span>';
 
     if (hecho.trim()) {
+      /* SE BORRA EL AVISO DE QUE NO HABIA MICROFONO, y esto no es cosmetica (7-12-2026).
+         el usuario probo la pagina, le funciono (cinco frases entendidas, cinco respuestas), y aun asi
+         seguia leyendo abajo "el navegador no ha dejado abrir el microfono", de un intento
+         anterior en el panel de la aplicacion. O sea que la pagina le estaba diciendo que algo
+         fallaba mientras funcionaba. Un aviso viejo que no se borra miente igual que un dato
+         inventado. */
+      $('aviso').textContent = '';
       ultimoFinal = hecho.trim();
       frases++;
       $('nFrases').textContent = frases;
@@ -196,12 +202,12 @@
 
   /* ------------------------------------------------------------------ elegir la voz
    *
-   * POR QUE ESTO ESTA AQUI (7-12-2026). quien la probo dijo que no queria la voz que le
-   * salia por defecto. Y es razonable: va a oir esta voz todos los dias
+   * POR QUE ESTO ESTA AQUI (7-12-2026). el usuario probo la pagina y lo primero que dijo fue que no
+   * queria "esa voz de chica". Y tiene razon en pedirlo: va a oir esta voz todos los dias
    * conduciendo, asi que si le molesta, no la va a usar, por bien que funcione lo demas.
    *
    * NO SE PUEDE ELEGIR A CIEGAS DESDE AQUI. Cada movil trae las voces que trae, y yo no se cuales
-   * tiene cada uno: dependen de Android, del fabricante y de lo que tenga descargado. Escribir
+   * tiene el suyo: dependen de Android, del fabricante y de lo que tenga descargado. Escribir
    * "pon la voz masculina" en el codigo seria inventarme un nombre que a lo mejor en su movil no
    * existe, y entonces se queda con la de siempre y encima sin aviso. Asi que la pagina le
    * enseña LAS QUE TIENE y elige el. Lo que elija se queda guardado en el movil.
@@ -233,9 +239,18 @@
       if (v.name === guardada) o.selected = true;
       sel.appendChild(o);
     });
-    $('avisoVoz').textContent = vocesEs.length === 1
-      ? 'Tu móvil sólo trae una voz en español. Para tener más, se bajan desde los ajustes de voz de Android.'
-      : 'Elige la que menos te canse: la vas a oír todos los días. Se queda guardada en este móvil.';
+    /* LO QUE HAY QUE DECIRLE CUANDO NO HAY DONDE ELEGIR (7-12-2026). El movil de el usuario trae dos
+       voces y las dos son de mujer, y el quiere una de hombre. Decirle sólo "elige" cuando no hay
+       nada que elegir es dejarle mirando una lista que no le sirve. Asi que cuando hay pocas, la
+       pagina dice donde se consiguen mas, con la ruta de Android escrita. */
+    $('avisoVoz').innerHTML = vocesEs.length > 2
+      ? 'Elige la que menos te canse: la vas a oír todos los días. Se queda guardada en este móvil.'
+      : 'Tu móvil sólo trae ' + vocesEs.length + (vocesEs.length === 1 ? ' voz' : ' voces') +
+        ' en español. Para tener más (y para que haya de hombre), en Android: <b>Ajustes</b> → ' +
+        'busca <b>Texto a voz</b> o <b>Síntesis de voz</b> → el motor que uses → <b>Instalar ' +
+        'datos de voz</b> → <b>Español</b>. Baja las que te deje y vuelve aquí: salen solas en la ' +
+        'lista. Si aun así no hay ninguna de hombre, no pasa nada: en la aplicación de verdad la ' +
+        'voz no la pone el móvil, la pongo yo, y ahí sí se elige.';
   }
 
   function vozElegida() {
