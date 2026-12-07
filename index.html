@@ -16,7 +16,8 @@
   corta siempre a los pocos segundos de silencio; lo que importa es si el reenganche se nota.
   Mientras habla se para la escucha, para que no se oiga a si misma.
 
-  No manda nada a ningun sitio y no guarda nada. El microfono solo se abre por https.
+  No manda nada a ningun sitio y no guarda nada, salvo la voz elegida, que se queda en este
+  movil. El microfono solo se abre por https.
 -->
 <style>
   :root{
@@ -49,13 +50,17 @@
   .bien{color:var(--verde)} .mal{color:var(--rojo)} .espera{color:var(--ambar)}
   .n{font-variant-numeric:tabular-nums}
   .nota{color:var(--flojo);font-size:13px;margin-top:18px}
+  select{font:inherit;width:100%;padding:14px;border-radius:12px;background:#0f120e;
+         color:var(--texto);border:1px solid var(--borde)}
+  button.suave{background:transparent;color:var(--texto);border:1px solid var(--borde);
+               padding:14px;margin-top:10px}
 </style>
 </head>
 <body>
 <div class="caja">
 
   <h1>Prueba de voz</h1>
-  <p class="sub">Para saber si el manos libres aguanta en este móvil antes de construir nada encima.</p>
+  <p class="sub">Para saber si el manos libres aguanta en este móvil antes de construir nada.</p>
 
   <div class="tarjeta">
     <p class="rotulo">Lo que te oye</p>
@@ -70,6 +75,13 @@
       <li><span class="marca espera" id="m2">·</span><span id="t2">Saber cuándo has terminado</span></li>
       <li><span class="marca espera" id="m3">·</span><span id="t3">Contestar en voz alta</span></li>
     </ul>
+  </div>
+
+  <div class="tarjeta">
+    <p class="rotulo">La voz que te contesta</p>
+    <select id="voces"><option>Buscando voces…</option></select>
+    <button id="probarVoz" class="suave">Oírla</button>
+    <p class="nota" id="avisoVoz"></p>
   </div>
 
   <div class="tarjeta">
@@ -182,6 +194,73 @@
     }
   };
 
+  /* ------------------------------------------------------------------ elegir la voz
+   *
+   * POR QUE ESTO ESTA AQUI (7-12-2026). quien la probo dijo que no queria la voz que le
+   * salia por defecto. Y es razonable: va a oir esta voz todos los dias
+   * conduciendo, asi que si le molesta, no la va a usar, por bien que funcione lo demas.
+   *
+   * NO SE PUEDE ELEGIR A CIEGAS DESDE AQUI. Cada movil trae las voces que trae, y yo no se cuales
+   * tiene cada uno: dependen de Android, del fabricante y de lo que tenga descargado. Escribir
+   * "pon la voz masculina" en el codigo seria inventarme un nombre que a lo mejor en su movil no
+   * existe, y entonces se queda con la de siempre y encima sin aviso. Asi que la pagina le
+   * enseña LAS QUE TIENE y elige el. Lo que elija se queda guardado en el movil.
+   *
+   * Lo de pedir las voces dos veces no es un descuido: en Android la lista llega vacia al
+   * principio y se rellena un poco despues (onvoiceschanged). Pidiendola una sola vez, el
+   * desplegable sale vacio en la mitad de los moviles. */
+  var VOZ_GUARDADA = 'voz_elegida';
+  var vocesEs = [];
+
+  function recuerda(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+
+  function cargaVoces() {
+    if (!window.speechSynthesis) return;
+    var todas = window.speechSynthesis.getVoices() || [];
+    /* Primero las de español; si el móvil no tuviera ninguna, se enseñan todas antes que dejarlo
+       vacío, porque un desplegable vacío no dice nada y una lista rara al menos se entiende. */
+    vocesEs = todas.filter(function (v) { return /^es/i.test(v.lang); });
+    if (!vocesEs.length) vocesEs = todas;
+    if (!vocesEs.length) return;
+
+    var sel = $('voces');
+    sel.innerHTML = '';
+    var guardada = recuerda(VOZ_GUARDADA);
+    vocesEs.forEach(function (v, i) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = v.name + ' (' + v.lang + ')';
+      if (v.name === guardada) o.selected = true;
+      sel.appendChild(o);
+    });
+    $('avisoVoz').textContent = vocesEs.length === 1
+      ? 'Tu móvil sólo trae una voz en español. Para tener más, se bajan desde los ajustes de voz de Android.'
+      : 'Elige la que menos te canse: la vas a oír todos los días. Se queda guardada en este móvil.';
+  }
+
+  function vozElegida() {
+    var i = Number($('voces').value);
+    return vocesEs[i] || null;
+  }
+
+  if (window.speechSynthesis) {
+    cargaVoces();
+    window.speechSynthesis.onvoiceschanged = cargaVoces;   // en Android llega tarde, ver arriba
+    $('voces').addEventListener('change', function () {
+      var v = vozElegida();
+      if (v) recuerda(VOZ_GUARDADA, v.name);
+    });
+    $('probarVoz').addEventListener('click', function () {
+      var d = new SpeechSynthesisUtterance('Así te voy a contestar mientras conduces.');
+      var v = vozElegida();
+      if (v) { d.voice = v; d.lang = v.lang; } else { d.lang = 'es-ES'; }
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(d);
+    });
+  } else {
+    $('voces').innerHTML = '<option>Este navegador no sabe hablar</option>';
+  }
+
   /* La tercera pieza: hablar sola. Se para la escucha mientras habla para que no se oiga a si
      misma y se escriba su propia voz, que es el fallo tipico de esto. */
   function contesta(dicho) {
@@ -193,7 +272,8 @@
     try { r.stop(); } catch (e) {}
 
     var d = new SpeechSynthesisUtterance('Te he entendido: ' + dicho);
-    d.lang = 'es-ES';
+    var v = vozElegida();
+    if (v) { d.voice = v; d.lang = v.lang; } else { d.lang = 'es-ES'; }
     d.onend = function () {
       hablando = false;
       veces++;
